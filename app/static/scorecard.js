@@ -4,12 +4,37 @@
  * rating; your opponents are left out of it, because against the same games
  * some dimensions are mirror images of each other. The radar shows each
  * dimension as an Elo (the rating whose players typically play that way),
- * with your average rating as a dashed ring. Each Elo's 95% range (Fieller's
+ * with players at your average rating as the outline. Each Elo's 95% range (Fieller's
  * method) is in the tooltip and the table; "any" means no usable Elo yet. */
 /* global fetchJSON, buildFilterParams, getStartDate, getEndDate, baselineParams, queryColor, currentOpeningFilter,
    currentUsername, requestCache, mqFetchFresh, loadMoveQuality, setInterval, clearInterval, refreshBandCounts, ENGINE_RELIABLE_ELO_MAX, mqJobLabel */
 
 let scorecardChart = null;
+
+// The Scorecard's table folds away under the radar. The Opening Overview beside
+// it takes the Scorecard's height, so expanding either one grows both; the
+// Opening Overview's own button is the same switch. Remembered per browser.
+const SC_DETAILS_KEY = 'scDetailsExpanded';
+
+function setScDetails(expanded) {
+    document.getElementById('layer-2').classList.toggle('sc-expanded', expanded);
+    document.querySelectorAll('.sc-details-toggle').forEach((b) => {
+        b.classList.toggle('expanded', expanded);
+        b.setAttribute('aria-expanded', String(expanded));
+        const label = b.querySelector('.sc-details-label');
+        if (label) label.textContent = expanded ? label.dataset.open : label.dataset.closed;
+    });
+}
+
+function toggleScDetails() {
+    const expanded = !document.getElementById('layer-2').classList.contains('sc-expanded');
+    setScDetails(expanded);
+    try { localStorage.setItem(SC_DETAILS_KEY, expanded ? '1' : '0'); } catch { /* storage blocked */ }
+}
+
+setScDetails((() => {
+    try { return localStorage.getItem(SC_DETAILS_KEY) === '1'; } catch { return false; }
+})());
 
 const SC_RANGE_TIP = 'The dot is your difference from players at your rating; the line is its '
     + '95% range. White means the range stays clear of even, so the difference is real; '
@@ -155,10 +180,9 @@ const scLabelLayer = {
     },
 };
 
-/** `band` is the comparison band [lo, hi] or null. The outline is drawn where
- *  the numbers are read: a solid line at a band's lower edge, or a dashed one
- *  at your average for "All players". */
-function drawScorecardRadar(rows, rating, ringLabel, band) {
+/** The outline is drawn where the numbers are read: the players line at your
+ *  average rating over the window. */
+function drawScorecardRadar(rows, rating, ringLabel) {
     const ctx = document.getElementById('scorecard-chart');
     if (scorecardChart) scorecardChart.destroy();
     const css = window.getComputedStyle(document.documentElement);
@@ -188,8 +212,7 @@ function drawScorecardRadar(rows, rating, ringLabel, band) {
                     data: rows.map(() => rating),
                     borderColor: muted,
                     backgroundColor: 'transparent',
-                    borderDash: band ? [] : [4, 4],
-                    borderWidth: band ? 1.5 : 2,
+                    borderWidth: 1.5,
                     pointRadius: 0,
                 },
             ],
@@ -274,11 +297,7 @@ async function loadScorecard(username) {
         label.textContent += ' · above 2800 the engine cannot reliably judge these games, so treat these numbers as rough';
     }
 
-    drawScorecardRadar(data.rows, data.compare_rating,
-        data.compare_band
-            ? 'players'
-            : `your average rating over these games (${data.compare_rating})`,
-        data.compare_band);
+    drawScorecardRadar(data.rows, data.compare_rating, `players at ${data.compare_rating}`);
 
     document.getElementById('sc-table').innerHTML = `
         <thead><tr>

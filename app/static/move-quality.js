@@ -9,10 +9,6 @@ const MQ_TIERS = ['inaccuracies', 'mistakes', 'blunders', 'misses'];
 // it, so no pooled rate or comparison uses their games.
 const ENGINE_RELIABLE_ELO_MAX = 2799;
 
-function mqPct(n, d) {
-    return d ? ((100 * n) / d).toFixed(1) + '%' : '—';
-}
-
 /** The baseline and job list change while a job runs, so they bypass
  *  fetchJSON's request cache. */
 async function mqFetchFresh(url, opts) {
@@ -61,16 +57,74 @@ async function loadMoveQuality(username) {
     // same rating as the Scorecard (a band's lower edge, or your average on
     // "All players"), so the two sections never disagree about a 1900 player.
     const line = base && base.line && base.line.rates ? base.line : null;
-    const at = line ? (line.band ? `${line.rating}` : `${line.rating} avg`) : '';
-    // Compared per 100 moves, not per game: the two seats of a game can play
-    // a different number of moves, and per game would fold that in.
-    document.getElementById('mq-totals').innerHTML = MQ_TIERS.map((k) => `
-        <div class="stat-card">
-            <div class="stat-label">${k[0].toUpperCase() + k.slice(1)}</div>
-            <div class="stat-value">${(t[k] / t.games_analyzed).toFixed(2)}</div>
-            <div class="stat-sub">per game · ${mqPct(t[k], t.moves_scored)} of moves</div>
-            ${line ? `<div class="stat-sub mq-mirror">players at ${at}: ${(100 * line.rates[k]).toFixed(1)}% of moves</div>` : ''}
-        </div>`).join('');
+    document.getElementById('mq-totals').innerHTML = mqBars(t, line);
+}
+
+/** One tooltip for every bar segment, shown at once on hover. A native
+ *  title attribute waits a second or more and some browsers never show it. */
+function mqBindTips() {
+    const box = document.getElementById('mq-totals');
+    if (box.dataset.tips) return;
+    box.dataset.tips = '1';
+    const tip = document.createElement('div');
+    tip.className = 'mq-tip';
+    document.body.appendChild(tip);
+    box.addEventListener('mousemove', (e) => {
+        const seg = e.target.closest('.mq-seg');
+        if (!seg) { tip.style.display = 'none'; return; }
+        tip.textContent = seg.dataset.tip;
+        tip.style.display = 'block';
+        const x = Math.min(e.pageX + 12, window.scrollX + document.documentElement.clientWidth - tip.offsetWidth - 8);
+        tip.style.left = `${x}px`;
+        tip.style.top = `${e.pageY + 14}px`;
+    });
+    box.addEventListener('mouseleave', () => { tip.style.display = 'none'; });
+}
+
+const MQ_LABELS = { inaccuracies: 'Inaccuracies', mistakes: 'Mistakes', blunders: 'Blunders', misses: 'Misses' };
+// Most costly first, so the segment that matters most starts every bar.
+const MQ_BAR_ORDER = ['blunders', 'misses', 'mistakes', 'inaccuracies'];
+
+/** One stacked bar per group: flagged moves per 100 moves, split by category.
+ *  Per 100 moves, not per game: the two seats of a game can play a different
+ *  number of moves, and per game would fold that in. Every bar shares one
+ *  scale, so a longer bar has more flagged moves. Players are read off the
+ *  players line at your comparison rating and two bands either side of it. */
+function mqBars(t, line) {
+    const per100 = (rates) => Object.fromEntries(MQ_TIERS.map((k) => [k, 100 * rates[k]]));
+    const you = Object.fromEntries(MQ_TIERS.map((k) => [k, 100 * t[k] / t.moves_scored]));
+    const perGame = Object.fromEntries(MQ_TIERS.map((k) => [k, t[k] / t.games_analyzed]));
+    const players = !line ? [] : [
+        ...(line.neighbors || []).map((n) => ({ rating: n.rating, rates: per100(n.rates) })),
+        { rating: line.rating, rates: per100(line.rates), own: true },
+    ];
+    const total = (r) => MQ_TIERS.reduce((s, k) => s + r[k], 0);
+    const max = Math.max(total(you), ...players.map((p) => total(p.rates)));
+    const avg = line && !line.band ? ' avg' : '';
+
+    const bar = (label, rates, games, cls = '') => `
+        <div class="mq-bar-row ${cls}">
+            <div class="mq-bar-label">${label}</div>
+            <div class="mq-bar-track">
+                <div class="mq-bar" style="width:${(100 * total(rates) / max).toFixed(1)}%">
+                    ${MQ_BAR_ORDER.map((k) => `<span class="mq-seg mq-seg-${k}" style="flex:${rates[k]}"
+                        data-tip="${label} · ${MQ_LABELS[k]}: ${rates[k].toFixed(1)} per 100 moves${games ? ` (${games[k].toFixed(2)} per game)` : ''}"></span>`).join('')}
+                </div>
+            </div>
+            <div class="mq-bar-total"><b>${total(rates).toFixed(1)}</b> per 100 moves</div>
+        </div>`;
+    const legend = MQ_BAR_ORDER.map((k) => `
+        <span class="mq-legend-item"><span class="mq-swatch mq-seg-${k}"></span>${MQ_LABELS[k]}
+        <b>${you[k].toFixed(1)}</b></span>`).join('');
+
+    mqBindTips();
+    // Most flagged moves first, so you land among the ratings you play like.
+    const rows = [{ html: bar('You', you, perGame), total: total(you) },
+        ...players.map((p) => ({
+            html: bar(`Players at ${p.rating}${p.own ? avg : ''}`, p.rates, null, 'mq-bar-near'),
+            total: total(p.rates),
+        }))].sort((a, b) => b.total - a.total);
+    return rows.map((r) => r.html).join('') + `<div class="mq-legend">${legend}</div>`;
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -93,11 +147,10 @@ function renderMqPopulation(base) {
     // game count is what they rest on; the band's own count is for the button.
     const line = base.line;
     const have = line && line.rates
-        ? `players line from ${line.band_games.toLocaleString()} analyzed games at every rating`
-            + ` · ${t.n_games.toLocaleString()} in ${b.elo_lo}–${b.elo_hi}`
+        ? `Compared with ${line.band_games.toLocaleString()} analyzed games`
         : t.n_games
-            ? `${t.n_games.toLocaleString()} analyzed games in ${b.elo_lo}–${b.elo_hi}, too few for a players line`
-            : 'no analyzed games yet';
+            ? `${t.n_games.toLocaleString()} analyzed games at ${b.elo_lo}–${b.elo_hi} Elo, not enough to compare yet`
+            : 'No analyzed games to compare with yet';
     const notes = [];
     if (!base.curve_fitted) notes.push(`no ${b.time_class} curve is fitted yet, so these games will not be graded until one is`);
 

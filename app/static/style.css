@@ -1855,6 +1855,98 @@ body.compare-mode #stat-winrate     { order: 8; }
     grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
+/* Move Quality: one stacked bar per group, flagged moves per 100 moves. The
+   ramp runs from blunders (darkest) to inaccuracies (lightest), on the accent hue. */
+.mq-bar-row {
+    display: grid;
+    grid-template-columns: 7.5rem minmax(0, 1fr) 8.5rem;
+    align-items: center;
+    gap: 0.75rem;
+    height: 2rem;
+}
+
+.mq-bar-label,
+.mq-bar-total {
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+}
+
+.mq-bar-total {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.mq-bar-total b,
+.mq-legend b {
+    color: var(--text-primary);
+    font-weight: 600;
+}
+
+.mq-bar {
+    display: flex;
+    gap: 2px;
+    height: 0.9rem;
+}
+
+.mq-bar .mq-seg:last-child {
+    border-radius: 0 4px 4px 0;
+}
+
+.mq-seg-blunders { background: #23637f; }
+.mq-seg-misses { background: #3792b8; }
+.mq-seg-mistakes { background: #6fbcd8; }
+.mq-seg-inaccuracies { background: #a9d6ea; }
+
+.mq-tip {
+    display: none;
+    position: absolute;
+    z-index: 50;
+    padding: 0.35rem 0.55rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    font-size: 0.75rem;
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+.mq-seg:hover {
+    filter: brightness(1.25);
+}
+
+/* Players' bars are context: same bars, quieter labels, so yours stands out. */
+.mq-bar-near .mq-bar-label,
+.mq-bar-near .mq-bar-total {
+    color: var(--text-muted);
+}
+
+.mq-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem 1.1rem;
+    margin: 0.6rem 0 0 8.25rem;
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+}
+
+.mq-legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+}
+
+.mq-legend-vs {
+    color: var(--text-muted);
+}
+
+.mq-swatch {
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+}
+
 .mq-population {
     display: flex;
     align-items: center;
@@ -2058,6 +2150,32 @@ body.compare-mode #stat-winrate     { order: 8; }
 
 .sc-table-wrap {
     overflow-x: auto;
+}
+
+/* Folded by default: the radar is the summary, the table the detail. */
+#layer-2:not(.sc-expanded) .sc-table-wrap {
+    display: none;
+}
+
+.sc-details-row {
+    display: flex;
+    justify-content: center;
+    margin: -0.5rem 0 0.25rem;
+}
+
+.sc-details-toggle > span {
+    margin-left: 0.35rem;
+}
+
+/* The Opening Overview's switch sits at the card's foot, level with the
+   Scorecard's under its radar. Only the arrow is spaced, not the label. */
+.sc-details-toggle > .sc-details-label {
+    margin-left: 0;
+}
+
+.sc-details-row-openings {
+    flex-shrink: 0;
+    margin: 0.5rem 0 0.25rem;
 }
 
 .sc-table {
