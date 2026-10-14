@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from app import crud
 from engine import scorecard as sc
 from engine.db import attach_engine_db
+from engine.views import MISS_SQL
 
 # Per-game facts never change for a given run and curve, and the calibration
 # pool re-reads every analyzed game in a time class on each request. Keyed on
@@ -76,16 +77,38 @@ def _load_inputs(db: Session, keys: list[tuple[int, int]]) -> dict[int, sc.GameI
 
 def _load_tiers(db: Session, keys: list[tuple[int, int]]
                 ) -> dict[int, dict[str, dict[str, int]]]:
-    """Move Quality's counts per side, from the same view that section reads,
-    so a blunder is one thing on both. A side with no scored moves is absent."""
+    """Move Quality's counts per side, by the same rule as its views, so a
+    blunder is one thing on both. A side with no scored moves is absent.
+
+    Restates game_move_quality with the game filter inside: SQLite cannot push
+    a filter into that view's self-join, so reading it scans every analyzed
+    game (seconds), and a running job polls this while it writes. A read that
+    long starves the job's commit until it fails with "database is locked"
+    (job 112). See app.move_quality's _MISS note for the same trade."""
     if not keys:
         return {}
     ids = ",".join(str(g) for g, _ in keys)
     run_of = dict(keys)
     out: dict[int, dict[str, dict[str, int]]] = {g: {} for g, _ in keys}
-    for r in db.execute(text(
-            f"SELECT run_id, game_id, color, moves_scored, {', '.join(sc.TIERS)} "
-            f"FROM engine.game_move_quality WHERE game_id IN ({ids})")).mappings():
+    rows = db.execute(text(f"""
+        WITH s AS MATERIALIZED (
+            SELECT run_id, game_id, ply, color, wp_loss, tier
+            FROM   engine.move_severity WHERE game_id IN ({ids})
+        ),
+        q AS (
+            SELECT s.run_id, s.game_id, s.color, s.tier, {MISS_SQL} AS is_miss
+            FROM      s
+            LEFT JOIN s AS prev
+                   ON prev.run_id = s.run_id AND prev.game_id = s.game_id AND prev.ply = s.ply - 1
+        )
+        SELECT run_id, game_id, color, COUNT(*) AS moves_scored,
+               SUM(is_miss = 0 AND tier = 'inaccuracy') AS inaccuracies,
+               SUM(is_miss = 0 AND tier = 'mistake')    AS mistakes,
+               SUM(is_miss = 0 AND tier = 'blunder')    AS blunders,
+               SUM(is_miss)                             AS misses
+        FROM q GROUP BY run_id, game_id, color
+    """)).mappings()
+    for r in rows:
         if run_of[r["game_id"]] == r["run_id"]:
             out[r["game_id"]][r["color"]] = {
                 k: int(r[k] or 0) for k in ("moves_scored", *sc.TIERS)}
@@ -253,14 +276,22 @@ def players_move_quality(
     band_lo, source, at = _compare_point(_avg(r.own_elo for r in used), elo_band)
     fits = _calibration(db, tc, player_id, curves)[0] if tc in curves else {}
     lines = [fits.get(k) for k in sc.TIERS]
-    rates = None
+
+    def read(rating: int) -> dict[str, float]:
+        return {k: max(0.0, f.at(rating)) for k, f in zip(sc.TIERS, lines, strict=True) if f}
+
+    rates, neighbors = None, []
     if at is not None and all(lines):
-        rates = {k: max(0.0, f.at(at)) for k, f in zip(sc.TIERS, lines, strict=True) if f}
+        rates = read(at)
+        # The same line two bands below and above, for scale.
+        neighbors = [{"rating": r, "rates": read(r)}
+                     for r in (at - 200, at - 100, at + 100, at + 200)]
     return {
         "rating": at,
         "source": source,
         "band": [band_lo, band_lo + 99] if band_lo is not None else None,
         "rates": rates,
+        "neighbors": neighbors,
         "band_games": max((f.n for f in lines if f), default=0),
     }
 
@@ -276,14 +307,15 @@ def player_scorecard(
     tz: Optional[str] = None,
     elo_band: Optional[str] = None,
 ) -> dict[str, Any]:
-    """`elo_band` is the Compare-to selection, a band's lower edge. Bands, the
-    player's own included, read the lines at that edge; "all" reads them at
-    the player's average."""
+    """The players lines are read at the player's average rating over the
+    window, whatever Compare To says: each line is straight in rating, so one
+    reading is the whole comparison. `elo_band` is accepted for the shared
+    filter URL and drives Move Quality's bands, not this."""
     used, sides, tc, curves = _window(db, player_id, time_class, start_date, end_date,
                                       player_color, opening_names, tz)
     fits, norms = _calibration(db, tc, player_id, curves) if tc in curves else ({}, {})
     rating = _avg(r.own_elo for r in used)
-    band_lo, source, compare_rating = _compare_point(rating, elo_band)
+    band_lo, source, compare_rating = _compare_point(rating, "all")
     out_rows = (sc.compare_to_band(sides, fits, compare_rating, norms) if compare_rating
                 else sc.compare_to_band(sides, {}, 0))
 

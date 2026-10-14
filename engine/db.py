@@ -31,9 +31,12 @@ ATTACH_ALIAS = "engine"
 
 Base = declarative_base()
 
+# A job's writes wait up to 30s for readers to finish rather than SQLite's
+# default 5s: the page reads this database while a job runs, and job 112
+# failed with "database is locked" when one of those reads ran long.
 engine = create_engine(
     ENGINE_DATABASE_URL,
-    connect_args={"check_same_thread": False},
+    connect_args={"check_same_thread": False, "timeout": 30},
     echo=False,
 )
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)

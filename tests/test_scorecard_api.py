@@ -125,40 +125,34 @@ def test_clocks_reach_the_scorecard(db, sidecar):
     assert inputs[g.game_id].clocks == [595.0, 595.0, 590.0]
 
 
-def test_the_scorecard_compares_with_your_own_band_by_default(client, db, sidecar):
-    """Your band works like any other: the line is read and drawn at its lower edge."""
-    me, them = make_player(db, "me"), make_player(db, "them")
+def rated_game(db, sidecar, me, them, elo):
+    """`me` is Black at `elo`, and loses 100cp on their move."""
     g = legal_game(db, them, me, ["e4", "e5"], result="1-0")
+    g.black_elo = elo
+    db.commit()
     seed_evals(sidecar, [(0, 0), (1, 0), (2, 100)], game_id=g.game_id)
+
+
+def test_the_scorecard_compares_at_your_average_rating(client, db, sidecar):
+    """The players line is a straight line in rating, so one reading at your
+    average over the window is all the outline needs."""
+    me, them = make_player(db, "me"), make_player(db, "them")
+    rated_game(db, sidecar, me, them, 1937)
 
     body = client.get("/api/players/me/analytics/scorecard").json()
-    assert body["compare_rating"] == 1900
-    assert body["compare_band"] == [1900, 1999]
-    assert body["compare_source"] == "own_band"
-
-
-def test_a_compare_to_band_compares_at_its_lower_edge(client, db, sidecar):
-    """The scorecard reads the players line at one rating; for a band, the round
-    number it starts at, where the outline is drawn."""
-    me, them = make_player(db, "me"), make_player(db, "them")
-    g = legal_game(db, them, me, ["e4", "e5"], result="1-0")
-    seed_evals(sidecar, [(0, 0), (1, 0), (2, 100)], game_id=g.game_id)
-
-    body = client.get("/api/players/me/analytics/scorecard?elo_band=2200").json()
-    assert body["compare_rating"] == 2200
-    assert body["compare_band"] == [2200, 2299]
-    assert body["compare_source"] == "selected"
-    assert body["own_avg_elo"] == 1900
-
-
-def test_all_players_compares_at_your_average(client, db, sidecar):
-    me, them = make_player(db, "me"), make_player(db, "them")
-    g = legal_game(db, them, me, ["e4", "e5"], result="1-0")
-    seed_evals(sidecar, [(0, 0), (1, 0), (2, 100)], game_id=g.game_id)
-
-    body = client.get("/api/players/me/analytics/scorecard?elo_band=all").json()
-    assert body["compare_rating"] == 1900
+    assert body["compare_rating"] == 1937
     assert body["compare_band"] is None
+    assert body["compare_source"] == "average"
+
+
+def test_a_compare_to_band_does_not_move_the_scorecard(client, db, sidecar):
+    """Compare To picks Move Quality's bands; the Scorecard stays at your average."""
+    me, them = make_player(db, "me"), make_player(db, "them")
+    rated_game(db, sidecar, me, them, 1937)
+
+    for band in ("2200", "all"):
+        body = client.get(f"/api/players/me/analytics/scorecard?elo_band={band}").json()
+        assert body["compare_rating"] == 1937
 
 
 # White gives back Black's blunder at ply 3: Black handed over 400cp at ply 2,
@@ -180,19 +174,23 @@ def test_blunders_are_counted_as_move_quality_counts_them(client, db, sidecar):
     assert rows["blunders"]["you"] == mq["blunders"] / mq["moves_scored"]
 
 
-def other_players_games(db, sidecar, ratings=(1500, 1900, 2300), per_rating=6):
-    """Pairs of strangers at each rating; White blunders at ply 1 every time,
-    so every rating's players blunder on one move in four."""
+BLUNDER_AT_PLY_1 = [(0, 0), (1, -310), (2, -310), (3, -310), (4, -310)]
+NO_ERRORS = [(p, 0) for p in range(5)]
+
+
+def other_players_games(db, sidecar, ratings=(1500, 1900, 2300), per_rating=6,
+                        evals=BLUNDER_AT_PLY_1, prefix=""):
+    """Pairs of strangers at each rating; by default White blunders at ply 1
+    every time, so every rating's players blunder on one move in four."""
     n = 0
     for elo in ratings:
         for _ in range(per_rating):
             n += 1
-            w, b = make_player(db, f"w{n}"), make_player(db, f"b{n}")
+            w, b = make_player(db, f"{prefix}w{n}"), make_player(db, f"{prefix}b{n}")
             g = legal_game(db, w, b, SANS4)
             g.white_elo = g.black_elo = elo
             db.commit()
-            seed_evals(sidecar, [(0, 0), (1, -310), (2, -310), (3, -310), (4, -310)],
-                       game_id=g.game_id)
+            seed_evals(sidecar, evals, game_id=g.game_id)
 
 
 def test_move_quality_reads_the_players_line_at_the_scorecards_rating(db, sidecar):
@@ -227,3 +225,47 @@ def test_move_quality_has_no_line_without_other_players(db, sidecar):
 
     line = scorecard_module.players_move_quality(db, me.player_id, time_class="rapid")
     assert line["rates"] is None
+
+
+def test_move_quality_also_reads_the_line_two_bands_below_and_above(db, sidecar):
+    """Players blunder less as the rating rises, so the bands below show more
+    blunders than yours and the bands above fewer."""
+    me, them = make_player(db, "me"), make_player(db, "them")
+    g = legal_game(db, me, them, SANS4)
+    seed_evals(sidecar, GIFT_RETURNED, game_id=g.game_id)
+    other_players_games(db, sidecar, ratings=(1500, 1900))
+    other_players_games(db, sidecar, ratings=(2300,), evals=NO_ERRORS, prefix="clean")
+
+    line = scorecard_module.players_move_quality(db, me.player_id, time_class="rapid")
+    assert [n["rating"] for n in line["neighbors"]] == [1700, 1800, 2000, 2100]
+    b1700, b1800, b2000, b2100 = (n["rates"]["blunders"] for n in line["neighbors"])
+    assert b1700 > b1800 > line["rates"]["blunders"] > b2000 > b2100
+
+
+def test_no_line_means_no_neighbors(db, sidecar):
+    me, them = make_player(db, "me"), make_player(db, "them")
+    g = legal_game(db, me, them, SANS4)
+    seed_evals(sidecar, GIFT_RETURNED, game_id=g.game_id)
+
+    assert scorecard_module.players_move_quality(db, me.player_id, time_class="rapid")["neighbors"] == []
+
+
+def test_tier_counts_match_the_move_quality_view(db, sidecar):
+    """The Scorecard reads tier counts with the game filter pushed inside the
+    query (the view scans every analyzed game); both must give the same counts."""
+    me, them = make_player(db, "me"), make_player(db, "them")
+    games = [legal_game(db, me, them, SANS4) for _ in range(3)]
+    for g, evals in zip(games, (GIFT_RETURNED, BLUNDER_AT_PLY_1,
+                                [(0, 0), (1, -60), (2, -60), (3, -180), (4, -180)]), strict=True):
+        seed_evals(sidecar, evals, game_id=g.game_id)
+    engine_db.attach_engine_db(db.connection())
+
+    keys = [(g.game_id, 1) for g in games]
+    got = scorecard_module._load_tiers(db, keys)
+    want = {g.game_id: {} for g in games}
+    for r in db.execute(text(
+            "SELECT game_id, color, moves_scored, inaccuracies, mistakes, blunders, misses "
+            "FROM engine.game_move_quality")).mappings():
+        want[r["game_id"]][r["color"]] = {k: r[k] for k in
+                                          ("moves_scored", "inaccuracies", "mistakes", "blunders", "misses")}
+    assert got == want
