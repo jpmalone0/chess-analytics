@@ -227,7 +227,7 @@ def test_move_quality_has_no_line_without_other_players(db, sidecar):
     assert line["rates"] is None
 
 
-def test_move_quality_also_reads_the_line_two_bands_below_and_above(db, sidecar):
+def test_move_quality_also_reads_the_line_three_bands_below_and_above(db, sidecar):
     """Players blunder less as the rating rises, so the bands below show more
     blunders than yours and the bands above fewer."""
     me, them = make_player(db, "me"), make_player(db, "them")
@@ -237,9 +237,11 @@ def test_move_quality_also_reads_the_line_two_bands_below_and_above(db, sidecar)
     other_players_games(db, sidecar, ratings=(2300,), evals=NO_ERRORS, prefix="clean")
 
     line = scorecard_module.players_move_quality(db, me.player_id, time_class="rapid")
-    assert [n["rating"] for n in line["neighbors"]] == [1700, 1800, 2000, 2100]
-    b1700, b1800, b2000, b2100 = (n["rates"]["blunders"] for n in line["neighbors"])
-    assert b1700 > b1800 > line["rates"]["blunders"] > b2000 > b2100
+    assert [n["rating"] for n in line["neighbors"]] == [1600, 1700, 1800, 2000, 2100, 2200]
+    below, above = line["neighbors"][:3], line["neighbors"][3:]
+    rates = [n["rates"]["blunders"] for n in below] + [line["rates"]["blunders"]] \
+        + [n["rates"]["blunders"] for n in above]
+    assert rates == sorted(rates, reverse=True) and len(set(rates)) == len(rates)
 
 
 def test_no_line_means_no_neighbors(db, sidecar):

@@ -89,7 +89,7 @@ const MQ_BAR_ORDER = ['blunders', 'misses', 'mistakes', 'inaccuracies'];
  *  Per 100 moves, not per game: the two seats of a game can play a different
  *  number of moves, and per game would fold that in. Every bar shares one
  *  scale, so a longer bar has more flagged moves. Players are read off the
- *  players line at your comparison rating and two bands either side of it. */
+ *  players line at your comparison rating and three bands either side of it. */
 function mqBars(t, line) {
     const per100 = (rates) => Object.fromEntries(MQ_TIERS.map((k) => [k, 100 * rates[k]]));
     const you = Object.fromEntries(MQ_TIERS.map((k) => [k, 100 * t[k] / t.moves_scored]));

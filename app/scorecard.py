@@ -283,9 +283,9 @@ def players_move_quality(
     rates, neighbors = None, []
     if at is not None and all(lines):
         rates = read(at)
-        # The same line two bands below and above, for scale.
+        # The same line three bands below and above, for scale.
         neighbors = [{"rating": r, "rates": read(r)}
-                     for r in (at - 200, at - 100, at + 100, at + 200)]
+                     for r in (at - 300, at - 200, at - 100, at + 100, at + 200, at + 300)]
     return {
         "rating": at,
         "source": source,
