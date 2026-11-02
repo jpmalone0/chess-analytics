@@ -6,7 +6,7 @@
  * dimension as an Elo (the rating whose players typically play that way),
  * with players at your average rating as the outline. Each Elo's 95% range (Fieller's
  * method) is in the tooltip and the table; "any" means no usable Elo yet. */
-/* global fetchJSON, buildFilterParams, getStartDate, getEndDate, baselineParams, queryColor, currentOpeningFilter,
+/* global fetchJSON, buildFilterParams, buildFilterParamsExtra, getStartDate, getEndDate, baselineParams, queryColor, currentOpeningFilter,
    currentUsername, requestCache, mqFetchFresh, loadMoveQuality, setInterval, clearInterval, refreshBandCounts, ENGINE_RELIABLE_ELO_MAX, mqJobLabel */
 
 let scorecardChart = null;
@@ -345,7 +345,7 @@ async function renderScAnalyze(username) {
         const mins = Math.max(1, Math.round(st.estimated_minutes * n / st.default_games));
         el.innerHTML = `<span>Your newest ${st.time_class} games${scRangeNote()} not yet analyzed,
             further back each press (${left.toLocaleString()} left)</span>
-            <button class="btn-sm" onclick="startScAnalyze(this)">
+            <button class="btn-sm" onclick="startScAnalyze(this, ${n})">
             Analyze ${n < st.default_games ? `my last ${n}` : `${n} more of my`} games (~${mins} min)</button>`;
     }
 }
@@ -356,11 +356,13 @@ function scRangeNote() {
 }
 
 // eslint-disable-next-line no-unused-vars -- called from the button's onclick
-async function startScAnalyze(btn) {
+async function startScAnalyze(btn, games) {
     btn.disabled = true;
     try {
-        await mqFetchFresh(`/api/players/${currentUsername}/analytics/scorecard/analyze${buildFilterParams()}`,
-            { method: 'POST' });
+        // Ask for the number the button shows, so the job's label counts toward
+        // it from the start instead of the 30-game default.
+        await mqFetchFresh(`/api/players/${currentUsername}/analytics/scorecard/analyze`
+            + buildFilterParamsExtra({ games }), { method: 'POST' });
     } catch (e) {
         btn.disabled = false;
         btn.textContent = 'Failed to start';
