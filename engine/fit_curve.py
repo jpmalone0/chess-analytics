@@ -1,6 +1,6 @@
 """Fit the win-probability curve, one k per time class.
 
-    python -m engine.fit_curve --player ballasack6
+    python -m engine.fit_curve --time-class rapid
 
 wp(cp) = 1 / (1 + exp(-cp / k)), fitted by maximum likelihood against observed
 results with draws scored 0.5. That makes the fitted quantity expected points,
@@ -51,37 +51,33 @@ def fit_k(pairs) -> Optional[int]:
     return min(range(K_MIN, K_MAX + 1, K_STEP), key=lambda k: _nll(float(k), pairs))
 
 
-def collect_pairs(conn, username: str, time_class: str):
-    """Every scored position for one player in one time class, with its result."""
+def collect_pairs(conn, time_class: str):
+    """Every scored position in one time class, with its result.
+
+    Every analyzed game counts, whoever played it, because every player in the
+    time class is measured with this curve. Each game counts once, from White's
+    side: the curve is symmetric, so Black's side would only repeat it.
+    """
     return [
         (row[0], row[1])
         for row in conn.execute(text("""
-            WITH me AS (SELECT player_id FROM players WHERE username = :u),
-            g AS (
-                SELECT g.game_id,
-                       CASE WHEN g.white_player_id = (SELECT player_id FROM me)
-                            THEN 1 ELSE -1 END AS sgn,
-                       g.result
-                FROM   games g
-                WHERE  (g.white_player_id = (SELECT player_id FROM me)
-                     OR g.black_player_id = (SELECT player_id FROM me))
-                  AND  g.time_class = :tc
-            )
-            SELECT mv.cp_after * g.sgn,
-                   CASE WHEN g.result = '1/2-1/2' THEN 0.5
-                        WHEN (g.result = '1-0' AND g.sgn =  1)
-                          OR (g.result = '0-1' AND g.sgn = -1) THEN 1.0
-                        ELSE 0.0 END
-            FROM   engine.move_evals mv
-            JOIN   g ON g.game_id = mv.game_id
-            WHERE  mv.ply BETWEEN :lo AND :hi
+            SELECT mv.cp_after,
+                   CASE g.result WHEN '1-0' THEN 1.0 WHEN '0-1' THEN 0.0 ELSE 0.5 END
+            FROM   games g
+            JOIN   engine.game_coverage c
+              ON   c.game_id = g.game_id AND c.status = 'complete'
+            JOIN   engine.move_evals mv
+              ON   mv.game_id = g.game_id AND mv.run_id = c.run_id
+            WHERE  g.time_class = :tc
+              AND  g.variant IS NULL
+              AND  g.result IN ('1-0', '0-1', '1/2-1/2')
+              AND  mv.ply BETWEEN :lo AND :hi
               AND  ABS(mv.cp_after) < :cap
-        """), {"u": username, "tc": time_class,
-               "lo": PLY_LO, "hi": PLY_HI, "cap": CP_ABS_MAX})
+        """), {"tc": time_class, "lo": PLY_LO, "hi": PLY_HI, "cap": CP_ABS_MAX})
     ]
 
 
-def fit_time_class(username: str, time_class: str, refit: bool = False) -> Optional[int]:
+def fit_time_class(time_class: str, refit: bool = False) -> Optional[int]:
     """Fit and store k for one time class. Returns the k, or None if no data."""
     with SessionLocal() as session:
         existing = session.get(WpCurve, time_class)
@@ -89,7 +85,7 @@ def fit_time_class(username: str, time_class: str, refit: bool = False) -> Optio
             return int(existing.k)
 
     with analysis_engine().connect() as conn:
-        pairs = collect_pairs(conn, username, time_class)
+        pairs = collect_pairs(conn, time_class)
 
     k = fit_k(pairs)
     if k is None:
@@ -99,7 +95,7 @@ def fit_time_class(username: str, time_class: str, refit: bool = False) -> Optio
         session.merge(WpCurve(
             time_class=time_class, k=float(k), n=len(pairs),
             fitted_at=datetime.utcnow(),
-            source=f"mle over {username} {time_class}",
+            source=f"mle over all analyzed {time_class} games",
         ))
         session.commit()
     return k
@@ -107,7 +103,6 @@ def fit_time_class(username: str, time_class: str, refit: bool = False) -> Optio
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--player", required=True, help="chess.com username")
     p.add_argument("--time-class", action="append", dest="time_classes",
                    choices=["bullet", "blitz", "rapid", "daily"],
                    help="repeatable; default: bullet, blitz and rapid")
@@ -117,7 +112,7 @@ def main(argv=None) -> int:
 
     init_engine_db()
     for tc in args.time_classes or ["bullet", "blitz", "rapid"]:
-        k = fit_time_class(args.player, tc, refit=args.refit)
+        k = fit_time_class(tc, refit=args.refit)
         print(f"{tc:8s} k = {k}" if k else f"{tc:8s} no analyzed games, skipped")
     return 0
 

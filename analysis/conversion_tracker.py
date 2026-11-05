@@ -35,7 +35,9 @@ import pandas as pd
 
 USERNAME = "ballasack6"
 EXCLUDED_GAMES = (216956,)
-K, CLAMP, MATE, STEP, MAXP = 315.0, 1000, 10000, 100, 50   # the app's rapid curve and mate scale
+# K stays at the curve the baseline was measured on, so before and after compare;
+# the app's rapid curve has since moved to all players' games.
+K, CLAMP, MATE, STEP, MAXP = 315.0, 1000, 10000, 100, 50
 WINNING, CONVERTING, SLIP, DECIDED, COSTLY = 0.75, 0.80, 0.50, 0.10, 0.10
 
 
