@@ -11,8 +11,7 @@ THING for the given colour. At ~500 games/sec they can be run over the whole
 203k-game corpus, which is the only reason a cross-player comparison is
 affordable at all.
 
-These metrics measure STYLE, NOT ABILITY. See
-docs/superpowers/specs/2026-09-16-style-vs-ability-findings.md before using them
+These metrics measure STYLE, NOT ABILITY. Do not use them
 to claim anything about a player's strength.
 """
 

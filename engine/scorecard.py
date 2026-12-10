@@ -2,8 +2,7 @@
 
 No database here. The caller hands over a game's moves, its per-position
 evaluations and the engine's candidate lines; this module decides what they
-mean. The design, and the reasons behind each cutoff, are in
-docs/superpowers/specs/2026-09-30-scorecard-design.md.
+mean.
 
 Everything is measured the same way for both seats of a game, so the
 comparison with the opponent is rating-matched by construction. The rating

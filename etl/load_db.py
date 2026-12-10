@@ -126,8 +126,8 @@ if __name__ == "__main__":
     parser.add_argument(
         "pgn_directory",
         nargs="?",
-        default="ballasack6_games",
-        help="Directory containing .pgn files (default: ballasack6_games)"
+        default="games",
+        help="Directory containing .pgn files (default: games)"
     )
     args = parser.parse_args()
     load_games(args.pgn_directory)

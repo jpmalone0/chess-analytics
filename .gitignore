@@ -22,3 +22,11 @@ package-lock.json
 
 # Server logs
 nohup.out
+
+# Personal notes, coursework and one-player analysis scripts (kept locally)
+docs/superpowers/
+documentation/
+analysis/conversion_tracker.py
+analysis/structure_baseline.py
+analysis/slow-conversions.md
+analysis/scorecard_screen.py

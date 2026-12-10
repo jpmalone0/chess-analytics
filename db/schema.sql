@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS games (
     black_accuracy      FLOAT,                       -- from chess.com API (nullable)
     eco                 VARCHAR(10),                 -- e.g. 'B34'
     opening_name        VARCHAR(255),
-    termination         VARCHAR(255),                -- e.g. 'ballasack6 won by resignation'
+    termination         VARCHAR(255),                -- e.g. 'hikaru won by resignation'
     chess_com_url       VARCHAR(255) UNIQUE,          -- dedup key
     total_moves         INT,
     variant             VARCHAR(30),                 -- NULL = standard chess, else 'chess960' etc.

@@ -20,7 +20,7 @@ Naroditsky's Chess960 games start in 2025, but he also has three-check games
 from 2023, crazyhouse from 2016, and odds games in between.
 
 Usage:
-    uv run python -m etl.backfill_variants danielnaroditsky [ballasack6 ...]
+    uv run python -m etl.backfill_variants danielnaroditsky [hikaru ...]
     uv run python -m etl.backfill_variants --all          # every player in the DB
     uv run python -m etl.backfill_variants --since 2025-01 danielnaroditsky  # re-run
 """

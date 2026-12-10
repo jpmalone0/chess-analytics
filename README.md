@@ -2,7 +2,7 @@
 
 A dashboard that measures a chess.com player against players of the same rating. It pulls a player's games from the chess.com API and runs Stockfish on every position. Then it compares the player's errors, clock use and results with thousands of other players' games.
 
-![Dashboard](documentation/screenshots/dashboard.png)
+![Dashboard](docs/images/dashboard.png)
 
 ## What it shows
 

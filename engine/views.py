@@ -298,7 +298,7 @@ FROM lost
 # moves. Precedence is decided by the gift. A reply that gives back no more than
 # the opponent handed over only returned the gift: it is a Miss and has no tier.
 # A reply that loses more than that did fresh damage of its own, and is graded
-# by its tier rather than hidden as a Miss. On ballasack6's rapid games this
+# by its tier rather than hidden as a Miss. On one player's rapid games this
 # moves 137 of 240 overlapping moves to Miss and leaves 103 in their tiers, 72
 # of them blunders. MISS_ROUNDING keeps a reply that gives back exactly the
 # gift a Miss: the two losses are the same size computed from opposite sides.

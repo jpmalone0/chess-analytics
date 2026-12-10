@@ -1,7 +1,7 @@
 """Command-line entry point for engine evaluation.
 
-    python -m engine.cli --player ballasack6 --time-class bullet --dry-run
-    python -m engine.cli --player ballasack6 --time-class bullet --since 2026-06-01
+    python -m engine.cli --player <username> --time-class bullet --dry-run
+    python -m engine.cli --player <username> --time-class bullet --since 2026-06-01
 
 --dry-run resolves the scope and reports what a run would cost without starting
 one, which is the cheap way to find out that a date window is wider than intended.
